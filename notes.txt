@@ -101,8 +101,6 @@ pydatic (mode=before) --> recebe a linha e separa:
 
 
 Notes:
-- Check python's traceback
-
 
 ALGORITHM
 connections -> max_link (1)
@@ -115,7 +113,7 @@ Pygame needs:
 - metas (colour)
 - nb_drones
 
-A* Search algorithm needs:
+Dijkstra algorithm needs:
 - hub connections
 - store visited neighbours
 - max_link_capacity

@@ -1,7 +1,8 @@
 import sys
 from src.parse.raw_parser import raw_parser
 from src.map.network import Network
-from pathfinding.simulation import run_simulation
+from src.pathfinding.simulation import run_simulation
+from src.pathfinding.output import format_output
 
 
 def fly_in() -> None:
@@ -26,11 +27,14 @@ def fly_in() -> None:
         sys.exit(1)
 
     # Run simulation
-    run_simulation(network)
+    raw_output = run_simulation(network)
+
+    # Output file
+    formatted_output = format_output(raw_output)
+    print("=== Simulation Output ===\n" + formatted_output + 
+          "\n=== Simulation Output ===\n")
 
     # Display graphics
-
-    # Export file
 
 
 if __name__ == "__main__":

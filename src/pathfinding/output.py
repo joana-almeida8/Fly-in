@@ -1,0 +1,3 @@
+def format_output(raw_output: dict) -> None:
+    '''Format expected output'''
+    ...
