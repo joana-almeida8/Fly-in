@@ -1,10 +1,11 @@
 from ..map.network import Network, Hub
+from ..map.drone import Drone
 
 
 ZONE_COST = {"priority": 1, "normal": 1, "restricted": 2}
 ZONE_PRIORITY = {"priority": 0, "normal": 1, "restricted": 2}
 
-def dijkstra(net: Network) -> list[Hub]:
+def dijkstra(net: Network, drone: Drone) -> list[Hub]:
     '''Dijkstra Algorithm to return each Drone's best path'''
     assert net.start is not None
     heap = [(0, net.start)]
