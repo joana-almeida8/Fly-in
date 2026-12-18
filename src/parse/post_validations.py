@@ -1,14 +1,40 @@
+"""Whole-file (logic) checks that run after each line is parsed."""
 from itertools import chain
+
+from src.exceptions import ParseError
 
 
 def post_validation(parsed_data: dict) -> None:
-    '''Post-validate parsed dict'''
+    """Check the parsed map as a whole.
+
+    Per-line checks can't catch these errors because they compare entries
+    with each other. Every error is collected first, then all of them are
+    reported together, sorted by line number.
+
+    Checks:
+        - ``nb_drones``, ``start_hub``, ``end_hub`` and at least one
+          ``connection`` are present.
+        - No two zones share the same coordinates.
+        - No two zones or connections share the same name.
+        - Every connection references zones that are defined.
+        - No connection is declared twice (``a-b`` and ``b-a`` count as
+          the same connection).
+        - The start and end zones are each part of a connection.
+
+    Args:
+        parsed_data: Dict built by ``raw_parser``. Each zone and
+            connection entry includes its ``line`` number.
+
+    Raises:
+        ParseError: Right away if a required key is missing. Otherwise,
+            with one ``" - Line N: message"`` entry per failed check.
+    """
 
     # All required keys must have been parsed through
-    required_keys = ("nb_drones", "start_hub", "end_hub", "connection", "hub")
+    required_keys = ("nb_drones", "start_hub", "end_hub", "connection")
     missing = set(required_keys) - set(parsed_data.keys())
     if missing:
-        raise ValueError("[ERROR] Missing required configs: "
+        raise ParseError("[ERROR] Missing required configs: "
                          f"'{', '.join(missing)}'")
 
     # List every dict instruction in parsed_data together for post-validations
@@ -16,7 +42,7 @@ def post_validation(parsed_data: dict) -> None:
     connection_items = parsed_data.get('connection', [])
     hub_items = list(chain(
         [parsed_data[item] for item in ["start_hub", "end_hub"]
-          if item in parsed_data],
+         if item in parsed_data],
         parsed_data.get("hub", [])
     ))
 
@@ -45,11 +71,7 @@ def post_validation(parsed_data: dict) -> None:
     # Connection names must have known hub names
     sorted_connections = {}
     required_connections = set()
-    hub_names = {
-        *[n['name'] for n in hub_items],
-        parsed_data.get('start_hub', {}).get('name'),
-        parsed_data.get('end_hub', {}).get('name')
-    }
+    hub_names = {*[n['name'] for n in hub_items]}
 
     for item in connection_items:
         name = item['name']
@@ -88,4 +110,4 @@ def post_validation(parsed_data: dict) -> None:
         post_error_msgs = [f" - Line {l_count}: {msg}"
                            for l_count, msg in post_errors]
         formatted_post_errors = '\n'.join(post_error_msgs)
-        raise ValueError(f"{formatted_post_errors}")
+        raise ParseError(f"{formatted_post_errors}")

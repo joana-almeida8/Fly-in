@@ -1,6 +1,4 @@
-PIP_INSTALL = venv/bin/pip install
-PYTHON = venv/bin/python
-
+UV = uv
 RM = rm -rf
 
 MYPY_FLAGS = --warn-return-any --warn-unused-ignores \
@@ -11,32 +9,31 @@ MYPY_FLAGS = --warn-return-any --warn-unused-ignores \
 
 install:
 	@echo "Creating virtual environment and installing dependencies..."
-	python3 -m venv venv
-	$(PIP_INSTALL) --upgrade pip
-	$(PIP_INSTALL) pydantic pygame-ce flake8 mypy
+	@$(UV) sync
 
 run:
-	@input=$$(bash scripts/pick_input.sh); \
-	$(PYTHON) fly_in.py "$$input"
+	@$(UV) run python fly_in.py
 
 debug:
-	@input=$$(bash scripts/pick_input.sh); \
-	$(PYTHON) -m pdb fly_in.py "$$input"
+	@$(UV) run python -m pdb fly_in.py
 
 clean:
 	@echo "Cleaning cache files..."
-	$(RM) __pycache__ src/__pycache__ src/*/__pycache__ .mypy_cache
+	@$(RM) pycache src/pycache src/*/pycache .mypy_cache
+	@$(RM) .ruff_cache
 
 lint:
 	@echo "=== Running Linters ==="
-	$(PYTHON) -m flake8 fly_in.py src/
-	$(PYTHON) -m mypy fly_in.py  src/ $(MYPY_FLAGS)
+	@$(UV) run flake8 fly_in.py src/
+	@$(UV) run mypy fly_in.py src/ $(MYPY_FLAGS)
 
 lint-strict:
 	@echo "=== Running Strict Linters ==="
-	$(PYTHON) -m flake8 fly_in.py src/
-	$(PYTHON) -m mypy --strict fly_in.py src/
+	@$(UV) run flake8 fly_in.py src/
+	@$(UV) run mypy --strict fly_in.py src/
 
-destroy: clean
-	@echo "Destroying virtual environment..."
-	$(RM) venv
+lint-fix:
+	@echo "=== Running Linters with Auto-Fix ==="
+	@$(UV) run autoflake --in-place --remove-unused-variables --remove-all-unused-imports fly_in.py src/
+	@$(UV) run isort fly_in.py src/
+	@$(UV) run black fly_in.py src/

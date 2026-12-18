@@ -1,4 +1,7 @@
-venv/
+.venv/
 __pycache__/
 .mypy_cache/
-notes
+.ruff_cache/
+.DS_Store
+CLAUDE.md
+subject.pdf

@@ -1,20 +1,45 @@
-import os
+"""Parser entry point: reads a map file into a checked dict."""
+from pathlib import Path
 from typing import Any
+
 from pydantic import ValidationError
-from .pydantics import LineParser
+
+from src.exceptions import ParseError
+
 from .post_validations import post_validation
+from .pydantics import LineParser
 
 
-def raw_parser(config_file: str) -> dict[str, Any]:
-    '''Parse through each line in input and return structured dict with data'''
+def raw_parser(config_file: Path) -> dict[str, Any]:
+    """Parse a map file into a dict of checked settings.
+
+    The checks run in two tiers:
+
+    1. Format: comments and blank lines are skipped, ``nb_drones`` must
+       come first, every key must be known, and each zone or connection
+       line is checked by ``LineParser``. Errors are collected so they can
+       be reported together.
+    2. Logic: once every line is valid, ``post_validation`` checks the
+       file as a whole.
+
+    Args:
+        config_file: Path to the map file.
+
+    Returns:
+        Dict with ``nb_drones`` (int), ``start_hub`` and ``end_hub`` (one
+        dict each), and ``hub`` and ``connection`` (lists of dicts;
+        ``hub`` is absent if the map has no regular zones). Zone dicts
+        hold ``name``, ``coordinates``, ``color``, ``zone``,
+        ``max_drones`` and ``line``. Connection dicts hold ``name``,
+        ``max_link_capacity`` and ``line``.
+
+    Raises:
+        FileNotFoundError: If ``config_file`` doesn't exist.
+        ParseError: With every error found, as one
+            ``" - Line N: message"`` entry per error, sorted by line.
+    """
 
     # Get raw_data from the input file
-    if not os.path.exists(config_file):
-        raise FileNotFoundError(f" - Missing Input file '{config_file}'")
-    if not config_file.endswith(".txt"):
-        raise ValueError(f" - Input file '{config_file}' "
-                         "must have .txt format")
-
     parsed_data = {}
     invalid_keys = []
     pydantic_errors = []
@@ -38,11 +63,11 @@ def raw_parser(config_file: str) -> dict[str, Any]:
                                        "missing ':'"))
                 continue
 
-            key, val = line.split(':')
+            key, val = line.split(':', 1)
             key = key.lower()
 
             # nb_drones must be added first
-            if "nb_drones" not in parsed_data:
+            if "nb_drones" not in parsed_data.keys():
                 if key != "nb_drones" and not nb_drones_msg:
                     pydantic_errors.append((line_count, "Input file must "
                                            "start with 'nb_drones'"))
@@ -51,9 +76,11 @@ def raw_parser(config_file: str) -> dict[str, Any]:
                     try:
                         value = int(val.strip())
                         if value <= 0:
-                            pydantic_errors.append((line_count, f"'{key}' value"
-                                                    " must be bigger than 0"))
-                        parsed_data[key] = value
+                            pydantic_errors.append((line_count, f"'{key}' "
+                                                    "value must be bigger "
+                                                    "than 0"))
+                        else:
+                            parsed_data[key] = value
                     except ValueError:
                         pydantic_errors.append((line_count, f"'{key}' value "
                                                "must be a positive integer"))
@@ -78,17 +105,14 @@ def raw_parser(config_file: str) -> dict[str, Any]:
 
                 # Add existing metadata to metadata dict
                 metadata = {}
-                if data.metadata:
-                    metadata = data.metadata.model_dump()
+                if data.metadata_hub:
+                    metadata = data.metadata_hub.model_dump()
+                elif data.metadata_conn:
+                    metadata = data.metadata_conn.model_dump()
 
                 # Max drones in start and end hubs must be >= nb_drones
                 if key == "start_hub" or key == "end_hub":
-                    if metadata['max_drones'] == 1:
-                        metadata['max_drones'] = parsed_data['nb_drones']
-                    if metadata['max_drones'] < parsed_data['nb_drones']:
-                        pydantic_errors.append((line_count, "Start and End "
-                                                "max_drones must allow "
-                                                "nb_drones"))
+                    metadata['max_drones'] = parsed_data["nb_drones"]
 
                     # Add start and end hubs to parsed_data
                     parsed_data[key] = {
@@ -101,7 +125,7 @@ def raw_parser(config_file: str) -> dict[str, Any]:
                 else:
                     # Add hub and connection structure to parsed data
                     parsed_data.setdefault(key, [])
- 
+
                     # Append hub info
                     if key == "hub":
                         parsed_data[key].append(
@@ -125,16 +149,16 @@ def raw_parser(config_file: str) -> dict[str, Any]:
             # Append all errors from pydantic validation to a list
             except ValidationError as e:
                 for error in e.errors():
-                    if ", " in error['msg']:
+                    if "error, " in error['msg']:
                         error['msg'] = error['msg'].split(", ")[1]
                     pydantic_errors.append((line_count, error['msg']))
 
     # Raise any errors from pydantic validation
     all_errors = sorted(pydantic_errors + invalid_keys)
     if all_errors:
-        formatted_errors = '\n'.join(f" - Line {l}: {msg}" 
-                                     for l, msg in all_errors)
-        raise ValueError(formatted_errors)
+        formatted_errors = '\n'.join(f" - Line {line}: {msg}"
+                                     for line, msg in all_errors)
+        raise ParseError(formatted_errors)
 
     post_validation(parsed_data)
 

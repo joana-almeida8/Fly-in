@@ -1,0 +1,19 @@
+[project]
+name = "fly-in"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "pydantic>=2.14.1",
+    "pygame-ce>=2.5.8",
+]
+
+[dependency-groups]
+dev = [
+    "flake8>=7.4.1",
+    "mypy>=2.4.0",
+]
+
+[tool.isort]
+profile = "Ruff"
+known_first_party = ["fly-in"]
+line_length = 80

@@ -1,43 +1,145 @@
-from enum import Enum
-from typing import Optional, Any
+"""Pydantic models that check one line of a map file."""
+from typing import Any, Optional
+
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-
-class Zone(Enum):
-    NORMAL = "normal"
-    BLOCKED = "blocked"
-    RESTRICTED = "restricted"
-    PRIORITY = "priority"
+from src.enums import Colour, Zone
+from src.exceptions import ParseError
 
 
-class Metas(BaseModel):
-    colour: Optional[str] = Field(default=None)
+class HubMetas(BaseModel):
+    """Checked zone metadata (``[color=... zone=... max_drones=...]``).
+
+    Attributes:
+        color: Colour name, used for display. None if not given.
+        zone: Zone type. Defaults to ``Zone.NORMAL``.
+        max_drones: Number of drones the zone can hold at the same time.
+            Must be greater than 0.
+    """
+
+    color: Optional[Colour] = Field(default=None)
     zone: Optional[Zone] = Field(default=Zone.NORMAL)
     max_drones: Optional[int] = Field(default=1, gt=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def metahub_to_dict(cls, metadata_str: Any) -> dict:
+        """Turn the raw zone metadata string into a dict.
+
+        This runs before the fields are checked, so Pydantic gets a dict
+        it can check one field at a time.
+
+        Args:
+            metadata_str: Raw metadata, brackets included, or an empty
+                value if the line has no metadata.
+
+        Returns:
+            Each allowed metadata key mapped to its raw string value.
+
+        Raises:
+            ValueError: If the string is badly formatted, or a key is
+                unknown or repeated.
+        """
+        allowed_keys = ["color", "zone", "max_drones"]
+        return _metadata_validation(metadata_str, allowed_keys)
+
+    @field_validator('color', mode="before")
+    @classmethod
+    def colour_validation(cls, color: Optional[str]) -> Optional[str]:
+        """Lowercase the colour before it's checked against ``Colour``.
+
+        This runs before the field is validated, so ``Red`` and ``red``
+        are both accepted.
+
+        Args:
+            color: Raw colour value from the metadata, or None.
+
+        Returns:
+            The lowercased colour, or the value unchanged if it isn't a
+            string.
+        """
+        if isinstance(color, str):
+            return color.lower()
+        return color
+
+
+class ConnMetas(BaseModel):
+    """Checked connection metadata (``[max_link_capacity=...]``).
+
+    Attributes:
+        max_link_capacity: Number of drones that can use the connection
+            at the same time. Must be greater than 0.
+    """
+
     max_link_capacity: Optional[int] = Field(default=1, gt=0)
 
-    @field_validator('colour', mode="after")
+    @model_validator(mode="before")
     @classmethod
-    def colour_validator(cls, colour: str) -> str:
-        '''Post-pydantic validations for color'''
-        # Check if value is a single word
-        if not colour.isalpha():
-            raise ValueError(f"'{colour}' must be a single word (letters only)")
+    def metahub_to_dict(cls, metadata_str: Any) -> dict:
+        """Turn the raw connection metadata string into a dict.
 
-        return colour
+        Args:
+            metadata_str: Raw metadata, brackets included, or an empty
+                value if the line has no metadata.
+
+        Returns:
+            Each allowed metadata key mapped to its raw string value.
+
+        Raises:
+            ValueError: If the string is badly formatted, or a key is
+                unknown or repeated.
+        """
+        allowed_keys = ["max_link_capacity"]
+        return _metadata_validation(metadata_str, allowed_keys)
 
 
 class LineParser(BaseModel):
+    """Checked content of one zone line or connection line.
+
+    A line has the form ``<key>: <name> [<x> <y>] [metadata]``. Zone lines
+    (``start_hub``, ``end_hub``, ``hub``) set ``x``, ``y`` and
+    ``metadata_hub``. Connection lines set only ``metadata_conn``.
+
+    Attributes:
+        key: Line keyword, in lowercase.
+        name: Zone name, or ``<zone1>-<zone2>`` for a connection.
+        x: X coordinate (zones only).
+        y: Y coordinate (zones only).
+        metadata_hub: Zone metadata, if the line is a zone.
+        metadata_conn: Connection metadata, if the line is a connection.
+    """
+
     key: str
     name: str
-    x: Optional[int] = Field(default=None, ge=0)
-    y: Optional[int] = Field(default=None, ge=0)
-    metadata: Optional[Metas] = None
+    x: Optional[int] = Field(default=None)
+    y: Optional[int] = Field(default=None)
+    metadata_hub: Optional[HubMetas] = None
+    metadata_conn: Optional[ConnMetas] = None
 
     @model_validator(mode="before")
     @classmethod
     def parse_to_dict(cls, line: Any) -> dict:
-        '''Get line from input file and transform it into a raw_data dict'''
+        """Split a raw line into the fields the model expects.
+
+        This runs before the fields are checked. Values that aren't
+        strings are returned unchanged, so the model can still be built
+        from a dict.
+
+        Args:
+            line: Line from the map file, with comments removed.
+
+        Returns:
+            Dict with ``key`` and ``name``, plus ``x``, ``y`` and the raw
+            metadata string for zones, or the raw metadata string alone
+            for connections.
+
+        Raises:
+            ValueError: If the line has no ``:`` or no value, has
+                metadata outside brackets, or has the wrong number of
+                fields for its key.
+            ParseError: If the metadata has nothing before it. Pydantic
+                doesn't collect this error, so it stops the parser.
+        """
 
         if not isinstance(line, str):
             return line
@@ -54,97 +156,117 @@ class LineParser(BaseModel):
         if not l_val:
             raise ValueError(f"{l_key} has missing values")
 
-        parts = l_val.split(None, 3)
-
         # If metadata exists, remove it and add it to metadata_str
-        metadata_str = None
-        if parts and parts[-1].startswith("["):
-            metadata_str = parts.pop()
+        metadata_str = ""
+        if "[" in l_val:
+            fields, metas_str = l_val.split('[', 1)
+            if not fields.strip():
+                raise ParseError("Missing coordinates")
+            metadata_str = "[" + metas_str
+            parts = fields.split()
+        else:
+            parts = l_val.split()
+
+        if "=" in parts[-1]:
+            raise ValueError("Metadata must be wrapped in '[]' brackets")
 
         # Split values of key 'connection'
         if l_key == "connection":
-            if len(parts) != 1:
-                raise ValueError("Connection has invalid format")
+            if not parts:
+                raise ValueError("Connection has missing name")
+            elif len(parts) > 1:
+                raise ValueError("Unidentified values after connection name")
             return {
                 "key": l_key,
                 "name": parts[0],
-                "metadata": metadata_str
+                "metadata_conn": metadata_str
             }
 
         # Return hubs values
-        if len(parts) != 3:
+        if len(parts) < 3:
             raise ValueError("Hubs require name and two coordinates")
+        elif len(parts) > 3:
+            raise ValueError("Unidentified values after coordinates")
         return {
             "key": l_key,
             "name": parts[0],
             "x": parts[1],
             "y": parts[2],
-            "metadata": metadata_str
+            "metadata_hub": metadata_str
         }
-
-    @field_validator('metadata', mode="before")
-    @classmethod
-    def metas_to_dict(cls, metadata: Any) -> Optional[dict]:
-        '''Transform metadata str into a dict'''
-        # Metadata is optional so return may be none
-        if not metadata or not isinstance(metadata, str):
-            return
-
-        # Validate format and remove []
-        if not (metadata.startswith('[') and metadata.endswith(']')):
-            raise ValueError("Metadata must be inside '[]' brackets")
-        metadata = metadata.strip('[]')
-
-        # Add each meta to metadict
-        metadict = {}
-        for m in metadata.split():
-            if "=" not in m:
-                raise ValueError(f"Invalid metadata format in '{m}'")
-            key, val = m.split("=", 1)
-            if key not in ["color", "zone", "max_drones", "max_link_capacity"]:
-                raise ValueError(f"Unknown metadata detected: '{key}'")
-            if key in metadict:
-                raise ValueError("Metadata cannot have duplicate instructions")
-            metadict[key] = val
-        return metadict
 
     @model_validator(mode="after")
     def post_validator(self) -> 'LineParser':
-        '''Post-pydantic validations for each data instruction'''
-        m = self.metadata
-        errors = []
+        """Check the name rules that depend on the line's key.
 
-        # Start and end hubs don't have max_drones or zone
-        if self.key in ["start_hub", "end_hub"]:
-            if m and (m.zone != Zone.NORMAL or
-                      m.max_link_capacity != 1):
-                errors.append(f"{self.key} only supports 'color' or "
-                              "'max_drones' metadata")
+        Zone names can't contain dashes. Connection names need a dash to
+        separate the two zone names.
+
+        Returns:
+            The checked model.
+
+        Raises:
+            ValueError: With every name error found on the line.
+        """
+        errors = []
 
         # Hubs name syntax
         if self.key in ["start_hub", "end_hub", "hub"]:
             if "-" in self.name:
                 errors.append("Hub names cannot have dashes")
 
-        # Connection metadata validation
+        # Connection syntax forbids dashes; <name>-<name>
         elif self.key == "connection":
-            if m and (self.x or self.y):
-                errors.append("Connections cannot have coordinates")
-            if m and (m.zone != Zone.NORMAL or m.max_drones != 1):
-                errors.append("Connections cannot have 'zone' "
-                              "or 'max_drones' metadata")
-
-            # Connection syntax forbids dashes; <name>-<name>
             if "-" not in self.name:
                 errors.append("Connection names must have '-' "
                               "separating hub names")
-
-        # Hubs metadata validation
-        elif self.key == "hub":
-            if m and m.max_link_capacity != 1:
-                errors.append("Hubs cannot have a max_link_capacity")
 
         if errors:
             raise ValueError("\n".join(errors))
 
         return self
+
+
+def _metadata_validation(metadata_str: str, allowed_keys: list[str]) -> dict:
+    """Check a metadata string in brackets and turn it into a dict.
+
+    Args:
+        metadata_str: Raw metadata such as ``"[zone=normal color=red]"``.
+            An empty or non-string value gives an empty dict.
+        allowed_keys: Keys this kind of line accepts.
+
+    Returns:
+        Each metadata key mapped to its raw string value.
+
+    Raises:
+        ValueError: If the brackets are missing, a tag isn't in
+            ``key=value`` form, a key is repeated, or a key isn't allowed.
+    """
+    if not metadata_str or not isinstance(metadata_str, str):
+        return {}
+
+    # Validate format and remove []
+    if metadata_str:
+        if not (metadata_str.startswith('[') and
+                metadata_str.endswith(']')):
+            raise ValueError("Metadata must be inside '[]' brackets")
+        metadata_str = metadata_str.strip('[]')
+
+    metadict = {}
+    invalid_keys = []
+    for m in metadata_str.split():
+        if "=" not in m:
+            raise ValueError(f"Invalid metadata format in '{m}'")
+        key, val = m.split("=", 1)
+        if key not in allowed_keys:
+            invalid_keys.append(key)
+            continue
+        if key in metadict:
+            raise ValueError("Metadata cannot have duplicate instructions")
+        metadict[key] = val
+
+    if invalid_keys:
+        raise ValueError("Unknown metadata detected: "
+                         f"'{', '.join(invalid_keys)}'")
+
+    return metadict
