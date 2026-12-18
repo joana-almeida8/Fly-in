@@ -19,8 +19,7 @@ debug:
 
 clean:
 	@echo "Cleaning cache files..."
-	@$(RM) pycache src/pycache src/*/pycache .mypy_cache
-	@$(RM) .ruff_cache
+	@$(RM) __pycache__ src/pycache src/*/pycache .mypy_cache
 
 lint:
 	@echo "=== Running Linters ==="
@@ -31,9 +30,3 @@ lint-strict:
 	@echo "=== Running Strict Linters ==="
 	@$(UV) run flake8 fly_in.py src/
 	@$(UV) run mypy --strict fly_in.py src/
-
-lint-fix:
-	@echo "=== Running Linters with Auto-Fix ==="
-	@$(UV) run autoflake --in-place --remove-unused-variables --remove-all-unused-imports fly_in.py src/
-	@$(UV) run isort fly_in.py src/
-	@$(UV) run black fly_in.py src/

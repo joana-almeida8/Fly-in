@@ -1,7 +1,7 @@
 .venv/
 __pycache__/
 .mypy_cache/
-.ruff_cache/
 .DS_Store
 CLAUDE.md
-subject.pdf
+fly-in.pdf
+.devnotes/

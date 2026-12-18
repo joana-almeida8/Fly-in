@@ -108,13 +108,8 @@ class Engine():
                 neighbour_state = (neighbour, arrival_turn)
 
                 # The connection is occupied on intermediate turns.
-                available = True
-                for turn in range(turns + 1, arrival_turn + 1):
-                    if not self.occupancy._conn_is_available(turn, conn):
-                        available = False
-                        break
-
-                if not available:
+                conn_turn = turns + 1
+                if not self.occupancy._conn_is_available(conn_turn, conn):
                     continue
 
                 # The destination hub must be available on arrival.
@@ -180,19 +175,11 @@ class Engine():
             for i, (turn, hub, conn) in enumerate(drone.path):
                 if i == 0:
                     continue
-                previous_turn, previous_hub, _ = drone.path[i - 1]
+                previous_turn, _, _ = drone.path[i - 1]
 
-                if conn is None:
-                    # Waiting: reserve the hub at this turn.
-                    engine.occupancy.occupy(turn, hub, None, drone)
-                else:
-                    # Movement: reserve the connection on intermediate turns.
-                    for connection_turn in range(previous_turn + 1, turn + 1):
-                        engine.occupancy.conn_occupancy.setdefault(conn, {}).\
-                            setdefault(connection_turn, []).append(drone)
-
-                    # Reserve the destination hub on arrival.
-                    engine.occupancy.occupy(turn, hub, None, drone)
+                # Reserve conn and destination hub on arrival.
+                conn_turn = previous_turn + 1
+                engine.occupancy.occupy(turn, conn_turn, hub, conn, drone)
 
         if invalid_paths:
             raise SimulationError(f"- Drones {', '.join(invalid_paths)} "

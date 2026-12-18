@@ -53,19 +53,20 @@ class Occupancy():
             return False
         return True
 
-    def occupy(self, turn: int, hub: Hub, conn: Optional[Connection],
-               drone: Drone) -> None:
+    def occupy(self, turn: int, conn_turn: int, hub: Hub, 
+               conn: Optional[Connection], drone: Drone) -> None:
         """Reserve a zone, and the connection used to reach it, for a drone.
 
         Args:
             turn: Turn of the reservation.
             hub: Zone the drone is in on that turn.
+            conn_turn: Turn the drone uses the connection to reach ``hub``.
             conn: Connection used to reach ``hub``, or None if the drone
                 didn't move.
             drone: Drone making the reservation.
         """
         if conn is not None:
             self.conn_occupancy.setdefault(conn, {}).\
-                setdefault(turn, []).append(drone)
+                setdefault(conn_turn, []).append(drone)
         self.hub_occupancy.setdefault(hub, {}).setdefault(turn, [])\
             .append(drone)

@@ -14,6 +14,5 @@ dev = [
 ]
 
 [tool.isort]
-profile = "Ruff"
 known_first_party = ["fly-in"]
 line_length = 80
