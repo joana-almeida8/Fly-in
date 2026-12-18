@@ -33,8 +33,8 @@ class Engine():
         self.net = network
         self.occupancy = Occupancy()
 
-    def _dijkstra(self, drone: Drone,) -> list[tuple[int, Hub,
-                                                     Optional[Connection]]]:
+    def _dijkstra(self, drone: Drone, min_moves: Optional[int]) -> list[tuple
+                                            [int, Hub, Optional[Connection]]]:
         """Find the earliest free route for one drone.
 
         This is Dijkstra over ``(hub, turn)`` states, so the same hub can
@@ -49,6 +49,10 @@ class Engine():
         Args:
             drone: Drone to route. If a route is found, its ``nb_turns``
                 is set to the turn it reaches the end zone.
+            min_moves: Minimum number of turns any drone has taken to reach the
+                end zone so far. If the drone would take more turns than this,
+                it will not be routed, as it would be impossible to finish the
+                simulation in the minimum number of turns.
 
         Returns:
             Steps from the start zone to the end zone, as
@@ -101,41 +105,43 @@ class Engine():
 
         ##################################
 
+            # Check impossible rerouting if turns >= the min number of turns.
+            max_turns = self.net.nb_drones * min_moves \
+                if min_moves is not None else (len(self.net.hubs) * 2)
+            if turns >= max_turns:
+                continue
+
             # Try moving to a neighbouring hub.
             for neighbour, conn in current_hub.neighbours:
+
+                # Check neighbour and connection availability.
                 arrival_turn = turns + ZONE_COST[neighbour.zone]
-                new_priority = priority_cost + ZONE_PRIORITY[neighbour.zone]
-                neighbour_state = (neighbour, arrival_turn)
-
-                # The connection is occupied on intermediate turns.
                 conn_turn = turns + 1
-                if not self.occupancy._conn_is_available(conn_turn, conn):
+                if not self.occupancy.check_occupancy(arrival_turn, conn_turn,
+                                                    neighbour, conn):
                     continue
 
-                # The destination hub must be available on arrival.
-                if not self.occupancy.hub_is_available(arrival_turn,
-                                                       neighbour):
-                    continue
-
+                # Update the cost and previous state if this is a better path.
+                neighbour_state = (neighbour, arrival_turn)
+                new_priority = priority_cost + ZONE_PRIORITY[neighbour.zone]
                 if new_priority < costs.get(neighbour_state, float("inf")):
                     costs[neighbour_state] = new_priority
                     previous[neighbour_state] = (current_state, conn)
                     counter += 1
                     heapq.heappush(heap,
-                                   (arrival_turn, new_priority,
+                                (arrival_turn, new_priority,
                                     counter, neighbour))
 
             # Try waiting at the current hub for one turn.
             arrival_turn = turns + 1
             current_state_next = (current_hub, arrival_turn)
-
             if self.occupancy.hub_is_available(arrival_turn, current_hub):
                 if priority_cost < costs.get(current_state_next, float("inf")):
                     costs[current_state_next] = priority_cost
                     previous[current_state_next] = (current_state, None)
                     counter += 1
                     heapq.heappush(heap,
-                                   (arrival_turn, priority_cost,
+                                (arrival_turn, priority_cost,
                                     counter, current_hub))
 
         return []
@@ -166,8 +172,11 @@ class Engine():
 
         # Find paths
         invalid_paths = list()
+        min_moves = None
         for drone in engine.drones:
-            drone.path = engine._dijkstra(drone)
+            drone.path = engine._dijkstra(drone, min_moves)
+            if min_moves is None:
+                min_moves = drone.nb_turns
             if not drone.path:
                 invalid_paths.append(drone.id)
                 continue
@@ -182,7 +191,7 @@ class Engine():
                 engine.occupancy.occupy(turn, conn_turn, hub, conn, drone)
 
         if invalid_paths:
-            raise SimulationError(f"- Drones {', '.join(invalid_paths)} "
+            raise SimulationError(f"Drones {', '.join(invalid_paths)} "
                                   "have no valid path.\n")
 
         return engine
