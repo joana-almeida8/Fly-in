@@ -2,7 +2,7 @@
 from itertools import chain
 from typing import Any, Optional
 
-from src.enums import Colour, Zone
+from src.enums import Zone
 from src.exceptions import NetworkError
 
 
@@ -16,11 +16,11 @@ class Connection():
             same time.
     """
 
-    def __init__(self, raw_con: dict):
+    def __init__(self, raw_con: dict[str, Any]):
         """Build a connection from its parsed entry.
 
         Args:
-            raw_con: Connection dict produced by ``raw_parser``.
+            raw_con: Connection dict produced by ``Parser.parse_data``.
         """
         self.name: str = raw_con['name']
         self.max_link: int = raw_con['max_link_capacity']
@@ -37,22 +37,24 @@ class Hub():
         coords: ``(x, y)`` position, used for display.
         zone: Zone type. It sets the cost of moving in and whether the
             zone can be entered.
-        color: Display colour from the map, or None if none is given.
+        color: Display colour from the map, in upper case, or None if
+            none is given.
         max_drones: Number of drones the zone can hold at the same time.
+            For the start and end zones it equals ``nb_drones``.
         neighbours: ``(hub, connection)`` pairs reachable from this zone.
             Blocked zones are never listed.
     """
 
-    def __init__(self, raw_hub: dict):
+    def __init__(self, raw_hub: dict[str, Any]):
         """Build a zone from its parsed entry, with no neighbours yet.
 
         Args:
-            raw_hub: Zone dict produced by ``raw_parser``.
+            raw_hub: Zone dict produced by ``Parser.parse_data``.
         """
         self.name: str = raw_hub['name']
-        self.coords: tuple = raw_hub['coordinates']
+        self.coords: tuple[int, int] = raw_hub['coordinates']
         self.zone: Zone = raw_hub['zone']
-        self.color: Colour = raw_hub['color']
+        self.color: str = raw_hub['color']
         self.max_drones: int = raw_hub['max_drones']
         self.neighbours: list[tuple[Hub, Connection]] = []
 
@@ -83,7 +85,7 @@ class Network():
         """Build a connected network from parsed map data.
 
         Args:
-            parsed_data: Dict returned by ``raw_parser``.
+            parsed_data: Dict returned by ``Parser.parse_data``.
 
         Returns:
             Network with each hub's neighbours filled in.

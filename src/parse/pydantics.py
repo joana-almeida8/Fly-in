@@ -3,27 +3,27 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from src.enums import Colour, Zone
-from src.exceptions import ParseError
+from src.enums import Zone
 
 
 class HubMetas(BaseModel):
     """Checked zone metadata (``[color=... zone=... max_drones=...]``).
 
     Attributes:
-        color: Colour name, used for display. None if not given.
+        color: Colour name in upper case, used for display. None if not
+            given.
         zone: Zone type. Defaults to ``Zone.NORMAL``.
         max_drones: Number of drones the zone can hold at the same time.
             Must be greater than 0.
     """
 
-    color: Optional[Colour] = Field(default=None)
+    color: Optional[str] = Field(default=None)
     zone: Optional[Zone] = Field(default=Zone.NORMAL)
     max_drones: Optional[int] = Field(default=1, gt=0)
 
     @model_validator(mode="before")
     @classmethod
-    def metahub_to_dict(cls, metadata_str: Any) -> dict:
+    def metahub_to_dict(cls, metadata_str: Any) -> dict[str, Any]:
         """Turn the raw zone metadata string into a dict.
 
         This runs before the fields are checked, so Pydantic gets a dict
@@ -46,20 +46,21 @@ class HubMetas(BaseModel):
     @field_validator('color', mode="before")
     @classmethod
     def colour_validation(cls, color: Optional[str]) -> Optional[str]:
-        """Lowercase the colour before it's checked against ``Colour``.
+        """Turn the colour to upper case so it matches ``ColourMap`` names.
 
         This runs before the field is validated, so ``Red`` and ``red``
-        are both accepted.
+        give the same value. Any single word is accepted here: the
+        renderer decides how to show it.
 
         Args:
             color: Raw colour value from the metadata, or None.
 
         Returns:
-            The lowercased colour, or the value unchanged if it isn't a
+            The colour in upper case, or the value unchanged if it isn't a
             string.
         """
         if isinstance(color, str):
-            return color.lower()
+            return color.upper()
         return color
 
 
@@ -75,7 +76,7 @@ class ConnMetas(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def metahub_to_dict(cls, metadata_str: Any) -> dict:
+    def metahub_to_dict(cls, metadata_str: Any) -> dict[str, Any]:
         """Turn the raw connection metadata string into a dict.
 
         Args:
@@ -118,7 +119,7 @@ class LineParser(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def parse_to_dict(cls, line: Any) -> dict:
+    def parse_to_dict(cls, line: Any) -> Any:
         """Split a raw line into the fields the model expects.
 
         This runs before the fields are checked. Values that aren't
@@ -135,10 +136,9 @@ class LineParser(BaseModel):
 
         Raises:
             ValueError: If the line has no ``:`` or no value, has
-                metadata outside brackets, or has the wrong number of
-                fields for its key.
-            ParseError: If the metadata has nothing before it. Pydantic
-                doesn't collect this error, so it stops the parser.
+                metadata with nothing before it, has metadata outside
+                brackets, or has the wrong number of fields for its key.
+                Pydantic collects it into a ``ValidationError``.
         """
 
         if not isinstance(line, str):
@@ -161,7 +161,7 @@ class LineParser(BaseModel):
         if "[" in l_val:
             fields, metas_str = l_val.split('[', 1)
             if not fields.strip():
-                raise ParseError("Missing coordinates")
+                raise ValueError(f"{l_key} has missing coordinates")
             metadata_str = "[" + metas_str
             parts = fields.split()
         else:
@@ -176,6 +176,9 @@ class LineParser(BaseModel):
                 raise ValueError("Connection has missing name")
             elif len(parts) > 1:
                 raise ValueError("Unidentified values after connection name")
+            if len(parts) == 1 and parts[0].count("-") != 1:
+                raise ValueError("Connection name must have one '-' "
+                                 "separating hub names")
             return {
                 "key": l_key,
                 "name": parts[0],
@@ -227,7 +230,8 @@ class LineParser(BaseModel):
         return self
 
 
-def _metadata_validation(metadata_str: str, allowed_keys: list[str]) -> dict:
+def _metadata_validation(metadata_str: str,
+                         allowed_keys: list[str]) -> dict[str, str]:
     """Check a metadata string in brackets and turn it into a dict.
 
     Args:

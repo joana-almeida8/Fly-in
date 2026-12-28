@@ -9,8 +9,8 @@ class Occupancy():
     """Track which drones use each zone and connection on each turn.
 
     Drones are planned one at a time. Each plan reserves its steps here,
-    so drones planned later don't go over any capacity. Checking a zone
-    or connection creates an empty entry for it if it has none yet.
+    so drones planned later don't go over any capacity. Checks only read
+    the table. Entries are created only when a drone makes a reservation.
 
     Attributes:
         hub_occupancy: For each hub, the drones in it on each turn.
@@ -55,16 +55,19 @@ class Occupancy():
 
     def check_occupancy(self, turn: int, conn_turn: int, hub: Hub,
                         conn: Optional[Connection]) -> bool:
-        """Check whether a zone and connection are available on given turns.
+        """Check whether a drone can use a connection to arrive in a zone.
 
         Args:
-            turn: Turn to check.
-            conn_turn: Turn the connection is used.
-            hub: Zone to check.
-            conn: Connection to check.
+            turn: Turn the drone arrives in ``hub``.
+            conn_turn: Turn the drone crosses the connection: the turn
+                after it leaves. For a 1-turn move it equals ``turn``. For
+                a 2-turn move it is the turn in between.
+            hub: Zone to check on ``turn``.
+            conn: Connection to check on ``conn_turn``, or None to check
+                the zone only.
 
         Returns:
-            True if the zone and connection are available.
+            True if the zone and the connection both have room.
         """
         if not self.hub_is_available(turn, hub):
             return False
@@ -72,20 +75,21 @@ class Occupancy():
             return False
         return True
 
-    def occupy(self, turn: int, conn_turn: int, hub: Hub, 
+    def occupy(self, turn: int, hub: Optional[Hub],
                conn: Optional[Connection], drone: Drone) -> None:
-        """Reserve a zone, and the connection used to reach it, for a drone.
+        """Reserve a zone and a connection for a drone on one turn.
 
         Args:
             turn: Turn of the reservation.
-            hub: Zone the drone is in on that turn.
-            conn_turn: Turn the drone uses the connection to reach ``hub``.
-            conn: Connection used to reach ``hub``, or None if the drone
-                didn't move.
+            hub: Zone the drone is in on that turn, or None if it is in
+                transit.
+            conn: Connection the drone crosses on that turn, or None if
+                it doesn't cross one.
             drone: Drone making the reservation.
         """
         if conn is not None:
             self.conn_occupancy.setdefault(conn, {}).\
-                setdefault(conn_turn, []).append(drone)
-        self.hub_occupancy.setdefault(hub, {}).setdefault(turn, [])\
-            .append(drone)
+                setdefault(turn, []).append(drone)
+        if hub is not None:
+            self.hub_occupancy.setdefault(hub, {}).setdefault(turn, [])\
+                .append(drone)

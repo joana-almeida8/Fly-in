@@ -13,10 +13,10 @@ from src.exceptions import (
     ParseError,
     SimulationError,
 )
-from src.menu.menu import select_map
+from src.menu.menu import Menu
 from src.network.graph import Network
-from src.output.terminal import Output
-from src.parse.raw_parser import raw_parser
+from src.render.terminal import Output
+from src.parse.raw_parser import Parser
 from src.pathfinding.simulation import Engine
 from src.utils import print_error
 
@@ -31,11 +31,11 @@ def fly_in() -> None:
     """
 
     try:
-        chosen_map = select_map()  # Input Choice Menu
-        data = raw_parser(chosen_map)  # Parser
-        network = Network.sort_data(data)  # Structure parsed_data
-        simulation = Engine.run_simulation(network)  # Run simulation
-        Output.movements_output(simulation)  # Display Output
+        chosen_map = Menu().select_map()
+        data = Parser().parse_data(chosen_map)
+        network = Network.sort_data(data)
+        simulation = Engine.run_simulation(network)
+        Output.movements_output(simulation)
 
     except (MenuError, PermissionError) as error:
         print(f"\n\n>>> Could not load map: {error}\n"
@@ -43,7 +43,7 @@ def fly_in() -> None:
         sys.exit(1)
 
     except (ParseError, FileNotFoundError) as error:
-        print_error(f">>> Ups! Parsing error(s) detected:\n - {error}\n"
+        print_error(f">>> Ups! Parsing error(s) detected:\n{error}\n"
                     "\nExiting the program.\n")
         sys.exit(1)
 
@@ -57,7 +57,7 @@ def fly_in() -> None:
         sys.exit(1)
 
     except OutputError as error:
-        print_error(">>> Something's not right with the output:\n"
+        print_error(f">>> Something's not right with the output: - {error}\n"
                     "\nExiting the program.\n")
         sys.exit(1)
 

@@ -18,33 +18,34 @@ class Zone(Enum):
     PRIORITY = "priority"
 
 
-class Colour(Enum):
-    """Colour names accepted in zone metadata.
+class ColourMap(Enum):
+    """Display colours the terminal output can show.
 
-    Each name has a matching ``ColourMap`` member that holds its RGB and
-    ANSI values.
+    Each value is an ``(r, g, b)`` tuple, turned into a 24-bit ANSI colour
+    code by the renderer. A map colour is matched by member name: the
+    parser stores colours in upper case, so ``color=red`` matches ``RED``.
     """
 
-    BLACK = "black"
-    WHITE = "white"
-    RED = "red"
-    GREEN = "green"
-    BLUE = "blue"
-    YELLOW = "yellow"
-    MAROON = "maroon"
-    ORANGE = "orange"
-    PURPLE = "purple"
-    GRAY = "gray"
-    CYAN = "cyan"
-    BROWN = "brown"
-    LIME = "lime"
-    MAGENTA = "magenta"
-    GOLD = "gold"
-    DARKRED = "darkred"
-    CRIMSON = "crimson"
-    VIOLET = "violet"
-    SILVER = "silver"
-    GAINSBORO = "gainsboro"
-    TOMATO = "tomato"
-    GOLDENROD = "goldenrod"
-    ROYALBLUE = "royalblue"
+    BLACK = (0, 0, 0)
+    WHITE = (255, 255, 255)
+    RED = (255, 0, 0)
+    GREEN = (0, 128, 0)
+    BLUE = (0, 0, 255)
+    YELLOW = (255, 255, 0)
+    MAROON = (128, 0, 0)
+    ORANGE = (255, 165, 0)
+    PURPLE = (128, 0, 128)
+    GRAY = (128, 128, 128)
+    CYAN = (0, 255, 255)
+    BROWN = (165, 42, 42)
+    LIME = (0, 255, 0)
+    MAGENTA = (255, 0, 255)
+    GOLD = (255, 215, 0)
+    DARKRED = (139, 0, 0)
+    CRIMSON = (220, 20, 60)
+    VIOLET = (238, 130, 238)
+    SILVER = (192, 192, 192)
+    GAINSBORO = (220, 220, 220)
+    TOMATO = (255, 99, 71)
+    GOLDENROD = (218, 165, 32)
+    ROYALBLUE = (65, 105, 225)

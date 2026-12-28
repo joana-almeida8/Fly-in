@@ -19,7 +19,7 @@ debug:
 
 clean:
 	@echo "Cleaning cache files..."
-	@$(RM) __pycache__ src/pycache src/*/pycache .mypy_cache
+	@$(RM) __pycache__ src/__pycache__ src/*/__pycache__ .mypy_cache
 
 lint:
 	@echo "=== Running Linters ==="

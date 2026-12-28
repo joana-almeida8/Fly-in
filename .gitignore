@@ -2,6 +2,7 @@
 __pycache__/
 .mypy_cache/
 .DS_Store
-CLAUDE.md
-fly-in.pdf
 .devnotes/
+.vscode/
+fly-in.pdf
+CLAUDE.md

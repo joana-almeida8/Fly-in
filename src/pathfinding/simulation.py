@@ -3,7 +3,8 @@ import heapq
 from typing import Optional
 
 from src.exceptions import SimulationError
-from src.network.graph import Connection, Hub, Network, Zone
+from src.enums import Zone
+from src.network.graph import Connection, Hub, Network
 from src.pathfinding.drone import Drone
 from src.pathfinding.occupancy import Occupancy
 
@@ -33,31 +34,38 @@ class Engine():
         self.net = network
         self.occupancy = Occupancy()
 
-    def _dijkstra(self, drone: Drone, min_moves: Optional[int]) -> list[tuple
-                                            [int, Hub, Optional[Connection]]]:
+    def _dijkstra(self, drone: Drone) -> list[tuple[int, Optional[Hub],
+                                              Optional[Connection]]]:
         """Find the earliest free route for one drone.
 
         This is Dijkstra over ``(hub, turn)`` states, so the same hub can
         be reached again on a later turn. From each state the drone can
         move to a neighbour (1 turn, or 2 for a restricted zone) or wait
         one turn where it is. A move is allowed only if the destination
-        has room on the arrival turn and, for a 2-turn move, the
-        connection has room on the turn in between. States are ranked by
-        turn, then by priority cost (priority zones first, restricted
-        zones last).
+        has room on the arrival turn and the connection has room on the
+        turn after the drone leaves. States are ranked by turn, then by
+        priority cost (priority zones first, restricted zones last).
+
+        States at or after a search limit are not expanded. The limit is
+        the last turn already reserved by an earlier drone, plus
+        ``2 * len(hubs) + 1``: after that turn the network is empty, and
+        a path through every hub and into the end zone takes at most
+        ``2 * (len(hubs) + 1)`` turns.
 
         Args:
             drone: Drone to route. If a route is found, its ``nb_turns``
                 is set to the turn it reaches the end zone.
-            min_moves: Minimum number of turns any drone has taken to reach the
-                end zone so far. If the drone would take more turns than this,
-                it will not be routed, as it would be impossible to finish the
-                simulation in the minimum number of turns.
 
         Returns:
             Steps from the start zone to the end zone, as
             ``(turn, hub, connection)``, starting with
-            ``(0, start, None)``. A step with no connection is a wait.
+            ``(0, start, None)``. A step uses a connection only on the
+            turn the drone crosses it:
+
+            - ``(t, hub, conn)``: 1-turn move into ``hub``.
+            - ``(t, None, conn)``: in transit towards a restricted zone.
+            - ``(t, hub, None)``: arrival after a transit, or a wait.
+
             Empty if the search runs out of states.
         """
         assert self.net.start is not None
@@ -73,11 +81,22 @@ class Engine():
 
         # Previous state and action used to reach each state.
         # (previous hub, previous turn, connection)
-        previous: dict[tuple[Hub, int],
-                       tuple[tuple[Hub, int], Optional[Connection]]] = {}
-
+        previous: dict[tuple[Hub, int], tuple[tuple[Hub, int],
+                       Optional[Connection]]] = {}
         visited: set[tuple[Hub, int]] = set()
         counter: int = 0
+        max_turns = (len(self.net.hubs) * 2) + 1
+
+        # Set the search limit based on existing occupations.
+        for occupied in self.occupancy.hub_occupancy.values():
+            if occupied:
+                max_turns = max(max_turns,
+                                max(occupied) + len(self.net.hubs) * 2 + 1)
+
+        for occupied in self.occupancy.conn_occupancy.values():
+            if occupied:
+                max_turns = max(max_turns,
+                                max(occupied) + len(self.net.hubs) * 2 + 1)
 
         while heap:
             turns, priority_cost, _, current_hub = heapq.heappop(heap)
@@ -92,10 +111,15 @@ class Engine():
 
             # Is the drone at the end_hub?
             if current_hub is end:
-                path: list[tuple[int, Hub, Optional[Connection]]] = []
+                path: list[tuple[int, Optional[Hub],
+                                 Optional[Connection]]] = []
                 while current_state != (start, 0):
-                    prev_state, conn = previous[current_state]
                     hub, turn = current_state[0], current_state[1]
+                    prev_state, conn = previous[current_state]
+                    prev_turn = prev_state[1]
+                    if prev_turn + 2 == turn:
+                        path.append((turn - 1, None, conn))
+                        conn = None
                     path.append((turn, hub, conn))
                     current_state = prev_state
                 path.append((0, start, None))
@@ -105,9 +129,7 @@ class Engine():
 
         ##################################
 
-            # Check impossible rerouting if turns >= the min number of turns.
-            max_turns = self.net.nb_drones * min_moves \
-                if min_moves is not None else (len(self.net.hubs) * 2)
+            # Stop searching if the drone has already taken too many turns.
             if turns >= max_turns:
                 continue
 
@@ -118,7 +140,7 @@ class Engine():
                 arrival_turn = turns + ZONE_COST[neighbour.zone]
                 conn_turn = turns + 1
                 if not self.occupancy.check_occupancy(arrival_turn, conn_turn,
-                                                    neighbour, conn):
+                                                      neighbour, conn):
                     continue
 
                 # Update the cost and previous state if this is a better path.
@@ -129,7 +151,7 @@ class Engine():
                     previous[neighbour_state] = (current_state, conn)
                     counter += 1
                     heapq.heappush(heap,
-                                (arrival_turn, new_priority,
+                                   (arrival_turn, new_priority,
                                     counter, neighbour))
 
             # Try waiting at the current hub for one turn.
@@ -141,7 +163,7 @@ class Engine():
                     previous[current_state_next] = (current_state, None)
                     counter += 1
                     heapq.heappush(heap,
-                                (arrival_turn, priority_cost,
+                                   (arrival_turn, priority_cost,
                                     counter, current_hub))
 
         return []
@@ -151,8 +173,8 @@ class Engine():
         """Create the drones and plan a route for each one.
 
         Each route is reserved in ``occupancy`` before the next drone is
-        planned: the zone on every turn the drone arrives or waits in it,
-        and the connection on the in-between turn of a 2-turn move.
+        planned. Every step reserves its zone and its connection, if it
+        has them, on the step's turn.
 
         Args:
             network: Network the drones travel through.
@@ -172,23 +194,15 @@ class Engine():
 
         # Find paths
         invalid_paths = list()
-        min_moves = None
         for drone in engine.drones:
-            drone.path = engine._dijkstra(drone, min_moves)
-            if min_moves is None:
-                min_moves = drone.nb_turns
+            drone.path = engine._dijkstra(drone)
             if not drone.path:
                 invalid_paths.append(drone.id)
                 continue
 
-            for i, (turn, hub, conn) in enumerate(drone.path):
-                if i == 0:
-                    continue
-                previous_turn, _, _ = drone.path[i - 1]
-
-                # Reserve conn and destination hub on arrival.
-                conn_turn = previous_turn + 1
-                engine.occupancy.occupy(turn, conn_turn, hub, conn, drone)
+            # Reserve conn and destination hub on arrival.
+            for turn, hub, conn in drone.path:
+                engine.occupancy.occupy(turn, hub, conn, drone)
 
         if invalid_paths:
             raise SimulationError(f"Drones {', '.join(invalid_paths)} "

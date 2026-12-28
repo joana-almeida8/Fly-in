@@ -1,4 +1,7 @@
-"""Banana peel ASCII art, shown with error messages."""
+"""Shared helpers: project paths, terminal clearing and the error screen.
+
+The error screen shows a banana peel ASCII art above the error message.
+"""
 import subprocess
 from pathlib import Path
 
